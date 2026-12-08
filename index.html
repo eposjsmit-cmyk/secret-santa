@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Secret Santa</title>
+  <meta name="description" content="Tap your name, make a wishlist, and find out who you're buying for.">
+  <meta name="robots" content="noindex">
+  <meta property="og:title" content="Secret Santa">
+  <meta property="og:description" content="Tap your name, make a wishlist, and find out who you're buying for.">
+  <meta name="theme-color" content="#ECEFEA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F151C" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="colourbar" id="colourbar" aria-hidden="true"></div>
+
+  <main class="page">
+    <header class="event">
+      <p class="eyebrow" id="event-eyebrow">Secret Santa</p>
+      <h1 class="event__name" id="event-name">Secret Santa</h1>
+      <div class="facts" id="event-facts" hidden></div>
+      <p class="event__note" id="event-note" hidden></p>
+    </header>
+
+    <p class="loading" id="view-loading">Opening…</p>
+
+    <!-- Everyone who has joined. Tap your name to sign in. -->
+    <section class="view" id="view-gate" hidden aria-labelledby="gate-title">
+      <div class="view__head">
+        <h2 class="h2" id="gate-title">Who's in</h2>
+        <p class="sub" id="gate-sub">Tap your name to open your wishlist.</p>
+      </div>
+      <div class="chips" id="people"></div>
+    </section>
+
+    <!-- Code for an existing person -->
+    <section class="view view--narrow" id="view-code" hidden aria-labelledby="code-title">
+      <button class="back" type="button" data-back>← Everyone</button>
+      <div class="signin">
+        <div id="code-chip"></div>
+        <form class="stack" id="code-form" novalidate>
+          <div class="view__head">
+            <h2 class="h2" id="code-title">Welcome back</h2>
+            <p class="sub" id="code-sub">Type the secret code you made up.</p>
+          </div>
+          <input class="sr-only" type="text" id="code-username" autocomplete="username" tabindex="-1" aria-hidden="true">
+          <div class="field">
+            <label for="code-input">Your secret code</label>
+            <div class="pw">
+              <input id="code-input" type="password" autocomplete="current-password" autocapitalize="none"
+                     autocorrect="off" spellcheck="false" maxlength="40" enterkeyhint="go">
+              <button class="pw__toggle" type="button" data-toggle-for="code-input">Show</button>
+            </div>
+            <p class="error" id="code-error" role="alert" hidden></p>
+          </div>
+          <button class="btn" type="submit" id="code-submit">Open my wishlist</button>
+          <p class="fine" id="code-help">Forgot it? Ask your organiser to reset your code.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- New person -->
+    <section class="view view--narrow" id="view-join" hidden aria-labelledby="join-title">
+      <button class="back" type="button" data-back>← Everyone</button>
+      <form class="stack" id="join-form" novalidate>
+        <div class="view__head">
+          <h2 class="h2" id="join-title">Join the draw</h2>
+          <p class="sub">Your name and a code you make up. That's it.</p>
+        </div>
+        <div class="field">
+          <label for="join-name">Your name</label>
+          <input id="join-name" type="text" autocomplete="name" autocapitalize="words" maxlength="40"
+                 placeholder="e.g. Thandi Mokoena" enterkeyhint="next">
+          <p class="error" id="join-name-error" role="alert" hidden></p>
+        </div>
+        <div class="field">
+          <label for="join-code">Make up a secret code</label>
+          <div class="pw">
+            <input id="join-code" type="password" autocomplete="new-password" autocapitalize="none"
+                   autocorrect="off" spellcheck="false" maxlength="40" enterkeyhint="go">
+            <button class="pw__toggle" type="button" data-toggle-for="join-code">Show</button>
+          </div>
+          <p class="hint">At least 4 letters or numbers. You'll use it to get back in.</p>
+          <p class="error" id="join-code-error" role="alert" hidden></p>
+        </div>
+        <button class="btn" type="submit" id="join-submit">Join</button>
+      </form>
+    </section>
+
+    <!-- Signed in -->
+    <section class="view" id="view-home" hidden>
+      <div class="me-bar">
+        <span id="me-mini"></span>
+        <div class="me-bar__text">
+          <p class="me-bar__hi" id="me-hi">Hi</p>
+          <button class="link" type="button" id="sign-out">Not you? Sign out</button>
+        </div>
+      </div>
+
+      <section class="waiting" id="waiting" hidden>
+        <span class="waiting__box" aria-hidden="true"></span>
+        <div class="waiting__text">
+          <h2 class="h3" id="waiting-title">Names haven't been drawn yet</h2>
+          <p class="sub" id="waiting-sub">When your organiser draws names, you'll see who you're buying for right here.</p>
+        </div>
+      </section>
+
+      <section class="reveal" id="reveal" hidden aria-labelledby="reveal-title">
+        <p class="eyebrow" id="reveal-title">You're buying for</p>
+        <div id="reveal-gift"></div>
+        <div class="their" id="their" hidden>
+          <div class="view__head">
+            <h2 class="h2" id="their-title">Their wishlist</h2>
+            <p class="sub" id="their-sub"></p>
+          </div>
+          <ol class="items" id="their-items"></ol>
+        </div>
+      </section>
+
+      <section class="panel" id="mine" aria-labelledby="mine-title">
+        <div class="panel__head">
+          <h2 class="h2" id="mine-title">Your wishlist</h2>
+          <div class="progress" id="progress" role="img"></div>
+        </div>
+        <p class="sub" id="mine-sub">Add at least 4 ideas so your Santa has choices.</p>
+        <form class="adder" id="add-form" novalidate>
+          <label class="sr-only" for="add-input">Add an idea or paste a link</label>
+          <input id="add-input" type="text" placeholder="Paste a link or type an idea"
+                 autocomplete="off" enterkeyhint="done" maxlength="800">
+          <button class="btn btn--small" type="submit">Add</button>
+        </form>
+        <ol class="items" id="my-items"></ol>
+        <p class="saved" id="save-state" aria-live="polite"></p>
+      </section>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

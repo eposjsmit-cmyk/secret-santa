@@ -1,0 +1,13 @@
+{
+  "name": "secret-santa",
+  "private": true,
+  "type": "module",
+  "description": "Secret Santa sign-up, wishlists and draw. Static site on GitHub Pages, data in Supabase.",
+  "scripts": {
+    "dev": "node dev/server.mjs",
+    "test": "node dev/test.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16"
+  }
+}

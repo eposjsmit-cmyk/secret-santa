@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Organiser · Secret Santa</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#ECEFEA" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F151C" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <div class="colourbar" id="colourbar" aria-hidden="true"></div>
+
+  <main class="page page--wide">
+    <header class="event">
+      <p class="eyebrow">Organiser</p>
+      <h1 class="event__name" id="event-name">Secret Santa</h1>
+      <p class="event__note">You can see who has joined and whose wishlist is ready. Who has whom stays hidden, even from you.</p>
+    </header>
+
+    <section class="view view--narrow" id="admin-gate" hidden aria-labelledby="gate-title">
+      <form class="stack" id="admin-form" novalidate>
+        <h2 class="h2" id="gate-title">Organiser code</h2>
+        <input class="sr-only" type="text" autocomplete="username" value="organiser" tabindex="-1" aria-hidden="true">
+        <div class="field">
+          <label for="admin-code">Code</label>
+          <div class="pw">
+            <input id="admin-code" type="password" autocomplete="current-password" autocapitalize="none"
+                   autocorrect="off" spellcheck="false" maxlength="80" enterkeyhint="go">
+            <button class="pw__toggle" type="button" data-toggle-for="admin-code">Show</button>
+          </div>
+          <p class="error" id="admin-error" role="alert" hidden></p>
+        </div>
+        <button class="btn" type="submit" id="admin-submit">Open</button>
+      </form>
+    </section>
+
+    <div class="admin-grid" id="admin-main" hidden>
+      <section class="panel" aria-labelledby="people-title">
+        <div class="summary" id="summary"></div>
+        <div class="panel__head">
+          <h2 class="h2" id="people-title">People</h2>
+          <span class="saved" id="refreshed"></span>
+        </div>
+        <ul class="roster" id="roster"></ul>
+      </section>
+
+      <aside class="side">
+        <section class="panel" id="draw-panel" aria-labelledby="draw-title">
+          <h2 class="h2" id="draw-title">Draw names</h2>
+          <div id="draw-body" class="stack"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="share-title">
+          <h2 class="h2" id="share-title">Invite people</h2>
+          <p class="sub">Send this link to everyone taking part.</p>
+          <p class="share-link" id="share-link"></p>
+          <div class="btn-row">
+            <button class="btn btn--small" type="button" id="copy-link">Copy link</button>
+            <a class="btn btn--small btn--ghost" id="whatsapp" href="#" target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="details-title">
+          <h2 class="h2" id="details-title">Details</h2>
+          <form class="stack" id="event-form" novalidate>
+            <div class="field">
+              <label for="ev-name">Name of your Secret Santa</label>
+              <input id="ev-name" type="text" maxlength="60" placeholder="e.g. Art Department">
+            </div>
+            <div class="field">
+              <label for="ev-budget">Budget</label>
+              <input id="ev-budget" type="text" maxlength="24" placeholder="e.g. R200">
+            </div>
+            <div class="field">
+              <label for="ev-date">Swap day</label>
+              <input id="ev-date" type="date">
+            </div>
+            <div class="field">
+              <label for="ev-note">Note for everyone</label>
+              <textarea id="ev-note" maxlength="240" rows="3" placeholder="e.g. Bring your wrapped gift to the staffroom by 10:00."></textarea>
+            </div>
+            <button class="btn btn--small" type="submit" id="ev-save">Save details</button>
+          </form>
+        </section>
+
+        <button class="link" type="button" id="lock">Lock this page on this device</button>
+      </aside>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="../admin.js"></script>
+</body>
+</html>
