@@ -21,12 +21,14 @@ const rpc = async (fn, args = {}) => {
 // ---- example data (local only)
 const ADMIN = 'local-admin';
 await rpc('santa_admin_event', { p_code: ADMIN, p_event: { name: 'Art Department', budget: '200', date: '2026-12-11', note: 'Bring your wrapped gift to the staffroom by 10:00.' } });
-const people = ['Thandi Mokoena', 'Pieter van Wyk', 'Aisha Khan', 'Lindiwe Dube', 'Sam Petersen', 'Naledi Sithole', 'Grant Fourie', 'Megan Adams', 'Yusuf Daniels'];
+const people = ['Thandi Mokoena', 'Pieter van Wyk', 'Aisha Khan', 'Lindiwe Dube', 'Sam Petersen', 'Naledi Sithole', 'Grant Fourie', 'Yusuf Daniels'];
 const tokens = {};
 for (const n of people) {
   const r = await rpc('santa_enter', { p_name: n, p_code: 'demo1234', p_join: true });
   tokens[n] = r.token ?? (await rpc('santa_enter', { p_name: n, p_code: 'demo1234' })).token;
 }
+// Added by the organiser; hasn't visited yet.
+await rpc('santa_admin_add', { p_code: ADMIN, p_name: 'Megan Adams' });
 const ideas = {
   'Aisha Khan': [
     { id: 'a1', title: 'Winsor & Newton Cotman watercolour set, 12 half pans', url: 'https://www.takealot.com/winsor-newton-cotman-watercolour-set/PLID00000001', site: 'takealot.com', price: '349' },
@@ -105,6 +107,10 @@ for (const scheme of ['light', 'dark']) {
     await evaluate("document.querySelector('#people .chip').click(); true");
     await sleep(500);
     await shot('light-3-code');
+    await go('/');
+    await evaluate("[...document.querySelectorAll('#people .chip')].find((c) => c.textContent.includes('Megan')).click(); true");
+    await sleep(700);
+    await shot('light-3b-code-added-by-organiser', { full: false });
   }
   await setToken(tokens['Thandi Mokoena']);
   await go('/');
@@ -137,8 +143,14 @@ await shot('light-7-admin-desktop', { width: 1280, mobile: false });
 await viewport(390, 844, true);
 await go('/admin/', 1800);
 await shot('light-8-admin-phone');
+await evaluate("document.querySelector('.row__actions .btn').click(); true");
+await sleep(300);
+await shot('light-10-admin-edit-open', { full: false });
 await go('/', 1500);
 await shot('light-9-home-on-organiser-device', { full: false });
+await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+await go('/admin/', 1800);
+await shot('dark-8-admin-phone');
 
 ws.close();
 edge.kill();

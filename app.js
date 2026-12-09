@@ -1,6 +1,6 @@
 import {
-  rpc, h, store, pigment, chipEl, miniChip, firstName, possessive, formatPrice,
-  renderFacts, paintColourbar, toast, wireCodeToggles, setBusy,
+  rpc, h, store, pigment, PIGMENTS, chipEl, miniChip, washEl, firstName, possessive, formatPrice,
+  renderFacts, paintGarland, toast, wireCodeToggles, setBusy,
 } from './shared.js';
 
 const TOKEN_KEY = 'santa.token';
@@ -16,8 +16,9 @@ const state = {
   count: 0,
   me: null,
   match: null,
+  changed: false,         // their person changed after they'd looked (someone left or joined)
   picked: null,
-  codeMode: 'existing',   // or 'reset' after the organiser cleared their code
+  codeMode: 'existing',   // 'fresh': added by the organiser, no code yet; 'reset': organiser cleared it
 };
 let current = 'loading';
 
@@ -70,10 +71,8 @@ function renderGate() {
   list.replaceChildren(...state.people.map((p) => chipEl(p, { tag: 'button', onClick: () => pick(p) })));
   if (!state.drawn) {
     list.append(h('button', { class: 'chip chip--add', type: 'button', onclick: openJoin },
-      h('span', { class: 'chip__colour', 'aria-hidden': 'true' }, h('span', { class: 'chip__plus', text: '+' })),
-      h('span', { class: 'chip__label' },
-        h('span', { class: 'chip__name', text: 'Add me' }),
-        h('span', { class: 'chip__code', text: 'New here' }))));
+      h('span', { class: 'chip__swatch', 'aria-hidden': 'true' }, h('span', { class: 'chip__plus', text: '+' })),
+      h('span', { class: 'chip__name', text: 'Add me' })));
   }
 }
 
@@ -81,19 +80,23 @@ function renderGate() {
 
 function setCodeMode(mode) {
   state.codeMode = mode;
-  const reset = mode === 'reset';
-  $('code-sub').textContent = reset
-    ? 'Your organiser reset your code. Make up a new one: at least 4 letters or numbers.'
-    : 'Type the secret code you made up.';
-  $('code-input').autocomplete = reset ? 'new-password' : 'current-password';
-  $('code-submit').textContent = reset ? 'Save my new code' : 'Open my wishlist';
-  $('code-help').hidden = reset;
+  const making = mode !== 'existing';
+  const first = state.picked ? firstName(state.picked.name) : '';
+  $('code-title').textContent = mode === 'fresh' ? `Welcome, ${first}` : `Hi, ${first}`;
+  $('code-sub').textContent = mode === 'fresh'
+    ? 'Make up a secret code: at least 4 letters or numbers. You’ll use it to get back in.'
+    : mode === 'reset'
+      ? 'Your organiser reset your code. Make up a new one: at least 4 letters or numbers.'
+      : 'Type the secret code you made up.';
+  $('code-label').textContent = making ? 'Make up a secret code' : 'Your secret code';
+  $('code-input').autocomplete = making ? 'new-password' : 'current-password';
+  $('code-submit').textContent = mode === 'fresh' ? 'Save my code' : mode === 'reset' ? 'Save my new code' : 'Open my wishlist';
+  $('code-help').hidden = making;
 }
 
 async function pick(person) {
   state.picked = person;
   $('code-chip').replaceChildren(chipEl(person, { extraClass: 'chip--side' }));
-  $('code-title').textContent = `Hi, ${firstName(person.name)}`;
   $('code-username').value = person.name;
   $('code-input').value = '';
   setError('code-error', '');
@@ -102,7 +105,7 @@ async function pick(person) {
   $('code-input').focus();
   try {
     const r = await rpc('santa_enter', { p_name: person.name });
-    if (state.picked === person && r.status === 'reset') setCodeMode('reset');
+    if (state.picked === person && r.status === 'reset') setCodeMode(r.fresh ? 'fresh' : 'reset');
   } catch { /* the submit will report any problem */ }
 }
 
@@ -110,18 +113,18 @@ $('code-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const code = $('code-input').value.trim();
   if (code.length < 4) {
-    setError('code-error', state.codeMode === 'reset' ? 'Make your code at least 4 characters long.' : 'Type your code first. Codes are at least 4 characters.');
+    setError('code-error', state.codeMode !== 'existing' ? 'Make your code at least 4 characters long.' : 'Type your code first. Codes are at least 4 characters.');
     return;
   }
   setError('code-error', '');
   const btn = $('code-submit');
   setBusy(btn, true, 'Opening…');
   try {
-    const r = await rpc('santa_enter', { p_name: state.picked.name, p_code: code, p_set_code: state.codeMode === 'reset' });
+    const r = await rpc('santa_enter', { p_name: state.picked.name, p_code: code, p_set_code: state.codeMode !== 'existing' });
     if (r.status === 'ok') return await signedIn(r.token);
     if (r.status === 'reset') {
-      setCodeMode('reset');
-      setError('code-error', 'Your organiser reset your code. Make up a new one.');
+      setCodeMode(r.fresh ? 'fresh' : 'reset');
+      setError('code-error', r.fresh ? 'Make up a code to finish joining.' : 'Your organiser reset your code. Make up a new one.');
     } else if (r.status === 'unknown') {
       setError('code-error', 'That name isn’t on the list any more. Go back and tap “Add me”.');
     }
@@ -177,7 +180,7 @@ async function signedIn(token) {
 
 function signOut(message) {
   store.del(TOKEN_KEY);
-  Object.assign(state, { token: null, me: null, match: null });
+  Object.assign(state, { token: null, me: null, match: null, changed: false });
   revealKey = null;
   openGate().catch((err) => toast(err.message));
   if (message) toast(message);
@@ -201,6 +204,7 @@ async function loadMe({ keepList = false } = {}) {
   state.drawn = r.drawn;
   state.count = r.count;
   state.match = r.match;
+  state.changed = !!r.changed;
   state.me = keepList && state.me ? { ...r.me, wishlist: state.me.wishlist } : r.me;
   renderHome();
 }
@@ -225,8 +229,8 @@ function renderMatch() {
     $('waiting').hidden = false;
     revealKey = null;
     if (state.drawn) {
-      $('waiting-title').textContent = 'You’re not in this draw';
-      $('waiting-sub').textContent = 'You joined after names were drawn. Ask your organiser to undo the draw and draw again.';
+      $('waiting-title').textContent = 'You’re not in this draw yet';
+      $('waiting-sub').textContent = 'Names were drawn before you joined. Ask your organiser to undo the draw and draw again.';
     } else {
       const others = Math.max(0, state.count - 1);
       $('waiting-title').textContent = 'Names haven’t been drawn yet';
@@ -237,7 +241,8 @@ function renderMatch() {
   }
   $('waiting').hidden = true;
   $('reveal').hidden = false;
-  const key = `${m.name}|${m.swatch}`;
+  const key = `${m.name}|${m.swatch}|${state.changed}`;
+  $('reveal-title').textContent = state.changed ? 'Plans changed: you have someone new' : 'You’re buying for';
   if (key !== revealKey) {
     revealKey = key;
     buildGift();
@@ -246,7 +251,7 @@ function renderMatch() {
 }
 
 function buildGift() {
-  const opened = !!state.me.seen;
+  const opened = !!state.me.seen && !state.changed;
   const chip = chipEl(state.match, { big: true });
   const gift = h('div', { class: `gift${opened ? ' is-open' : ''}` }, chip);
   if (!opened) {
@@ -261,25 +266,64 @@ function buildGift() {
       h('span', { class: 'gift__paper gift__paper--r' }),
       h('span', { class: 'gift__ribbon gift__ribbon--v' }),
       h('span', { class: 'gift__ribbon gift__ribbon--h' }),
+      bowEl(),
       h('span', { class: 'gift__tag' },
         h('span', { class: 'gift__tag-k', text: 'For you' }),
-        h('span', { text: 'Tap to unwrap' })));
+        h('span', { class: 'gift__tag-v', text: 'Tap to unwrap' })));
     gift.append(wrap);
   }
   $('reveal-gift').replaceChildren(gift);
   $('their').hidden = !opened;
 }
 
+function bowEl() {
+  const span = h('span', { class: 'gift__bow', 'aria-hidden': 'true' });
+  span.innerHTML = `<svg viewBox="0 0 120 74" focusable="false">
+    <path class="bow__loop" d="M60 34 C44 8 10 4 12 26 C13 44 42 44 60 34Z"/>
+    <path class="bow__loop" d="M60 34 C76 8 110 4 108 26 C107 44 78 44 60 34Z"/>
+    <path class="bow__inner" d="M58 33 C46 18 26 16 25 27 C25 36 44 37 58 33Z"/>
+    <path class="bow__inner" d="M62 33 C74 18 94 16 95 27 C95 36 76 37 62 33Z"/>
+    <path class="bow__tail" d="M57 37 L42 70 L50 66 L54 74 L61 39Z"/>
+    <path class="bow__tail" d="M63 37 L78 70 L70 66 L66 74 L59 39Z"/>
+    <ellipse class="bow__knot" cx="60" cy="35" rx="8.5" ry="7.5"/>
+  </svg>`;
+  return span;
+}
+
+// A few drops of paint fly out when the gift opens.
+function splash(gift) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4;
+    const d = 38 + Math.random() * 30;
+    const s = 6 + Math.random() * 12;
+    gift.append(h('span', {
+      class: 'splat',
+      'aria-hidden': 'true',
+      style: {
+        '--x': `${50 + Math.cos(a) * d}%`, '--y': `${45 + Math.sin(a) * d}%`,
+        '--s': `${s}px`, '--c': PIGMENTS[(i * 7 + 3) % PIGMENTS.length].hex,
+        '--d': `${(Math.random() * 0.25).toFixed(2)}s`,
+      },
+    }));
+  }
+}
+
 function unwrap(gift, wrap, chip) {
   wrap.disabled = true;
   chip.removeAttribute('aria-hidden');
   gift.classList.add('is-opening');
+  splash(gift);
   state.me.seen = true;
+  const wasChanged = state.changed;
+  state.changed = false;
+  revealKey = `${state.match.name}|${state.match.swatch}|false`;
   rpc('santa_seen', { p_token: state.token }).catch(() => { /* only for the organiser's tally */ });
   const finish = () => {
     wrap.remove();
     gift.classList.replace('is-opening', 'is-open');
     $('their').hidden = false;
+    if (wasChanged) $('reveal-title').textContent = 'You’re now buying for';
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
   else setTimeout(finish, 950);
@@ -295,7 +339,7 @@ function renderTheirList() {
     : list.length < MIN_ITEMS
       ? `${first} is still adding ideas. Here’s what’s there so far.`
       : 'Pick one, or treat it as a hint.';
-  $('their-items').replaceChildren(...list.map((it, i) => itemEl(it, i, { theirs: true, colour: pigment(m.swatch).hex })));
+  $('their-items').replaceChildren(...list.map((it, i) => itemEl(it, i, { theirs: true, swatch: m.swatch })));
 }
 
 // ---------- my wishlist
@@ -318,7 +362,7 @@ function renderMine() {
         ? `That’s the maximum of ${MAX_ITEMS}. Remove one to add another.`
         : 'All set. Add more if you like, up to 12.';
   $('add-form').hidden = n >= MAX_ITEMS;
-  $('my-items').replaceChildren(...items.map((it, i) => itemEl(it, i, { colour: pigment(state.me.swatch).hex })));
+  $('my-items').replaceChildren(...items.map((it, i) => itemEl(it, i, { swatch: state.me.swatch })));
 }
 
 const ICONS = {
@@ -332,22 +376,22 @@ function iconButton(kind, label, onclick) {
   return b;
 }
 
-function ideaThumb(i, colour) {
-  return h('span', { class: 'item__thumb item__thumb--idea', style: { '--c': colour }, 'aria-hidden': 'true' },
-    h('span', { class: 'item__no', text: `No.${i + 1}` }));
+function ideaThumb(i, swatch) {
+  return h('span', { class: 'item__thumb item__thumb--idea', 'aria-hidden': 'true' },
+    washEl(swatch), h('span', { class: 'item__no', text: String(i + 1) }));
 }
 
 const safeHref = (url) => (/^https?:\/\//i.test(url || '') ? url : null);
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-function itemEl(it, i, { theirs = false, colour }) {
+function itemEl(it, i, { theirs = false, swatch }) {
   const thumb = it.image && /^https:\/\//i.test(it.image)
     ? h('span', { class: 'item__thumb' },
         h('img', {
           src: it.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer',
-          onerror: (e) => e.target.parentElement.replaceWith(ideaThumb(i, colour)),
+          onerror: (e) => e.target.parentElement.replaceWith(ideaThumb(i, swatch)),
         }))
-    : ideaThumb(i, colour);
+    : ideaThumb(i, swatch);
 
   const meta = [];
   const href = safeHref(it.url);
@@ -529,7 +573,7 @@ async function persist() {
 
 // ------------------------------------------------------------------ boot
 
-paintColourbar($('colourbar'));
+paintGarland($('garland'));
 wireCodeToggles();
 // Only on the organiser's own device (where they've typed the organiser code).
 $('to-admin').hidden = !store.get('santa.admin');

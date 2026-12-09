@@ -45,6 +45,11 @@ create table if not exists santa.settings (
   match_key          text not null
 );
 
+-- Added later; safe to run on an existing database.
+alter table santa.people add column if not exists code_set_at      timestamptz;  -- null: never made a code (added by the organiser)
+alter table santa.people add column if not exists match_changed_at timestamptz;  -- their person changed after they'd looked
+update santa.people set code_set_at = created_at where code_set_at is null and code_hash is not null;
+
 alter table santa.people   enable row level security;
 alter table santa.sessions enable row level security;
 alter table santa.settings enable row level security;
@@ -130,6 +135,18 @@ language sql volatile set search_path = '' as $$
    order by random()
    limit 1
 $$;
+
+-- Who an encrypted match points at (null if it can't be read).
+create or replace function santa.match_of(p_enc bytea, p_key text) returns uuid
+language plpgsql stable set search_path = '' as $$
+begin
+  if p_enc is null then
+    return null;
+  end if;
+  return extensions.pgp_sym_decrypt(p_enc, p_key)::uuid;
+exception when others then
+  return null;
+end $$;
 
 create or replace function santa.admin_ok(p_code text) returns boolean
 language plpgsql volatile set search_path = '' as $$
@@ -221,7 +238,7 @@ begin
       return jsonb_build_object('status', 'unknown', 'name', v_name);
     end if;
     if (select drawn_at is not null from santa.settings where id = 1) then
-      return santa.err('Names have already been drawn, so sign-ups are closed. Ask your organiser to reopen them.');
+      return santa.err('Names have already been drawn, so sign-ups are closed. Ask your organiser to add you.');
     end if;
     if length(v_code) < 4 then
       return santa.err('Make your code at least 4 characters long.', '{"field": "code"}');
@@ -233,8 +250,8 @@ begin
       return santa.err('This Secret Santa is full.');
     end if;
     begin
-      insert into santa.people (name, name_key, swatch, code_hash)
-      values (v_name, lower(v_name), santa.pick_swatch(), extensions.crypt(v_code, extensions.gen_salt('bf', 8)))
+      insert into santa.people (name, name_key, swatch, code_hash, code_set_at)
+      values (v_name, lower(v_name), santa.pick_swatch(), extensions.crypt(v_code, extensions.gen_salt('bf', 8)), now())
       returning * into v_p;
     exception when unique_violation then
       return santa.err('Someone with that name just joined. Add your surname and try again.', '{"field": "name"}');
@@ -242,10 +259,11 @@ begin
     return jsonb_build_object('status', 'ok', 'token', santa.new_session(v_p.id), 'me', santa.me_json(v_p));
   end if;
 
-  -- The organiser reset this person's code: they choose a new one.
+  -- No code yet (the organiser added them) or the organiser reset it: they choose one.
   if v_p.code_hash is null then
     if not coalesce(p_set_code, false) then
-      return jsonb_build_object('status', 'reset', 'name', v_p.name, 'swatch', v_p.swatch);
+      return jsonb_build_object('status', 'reset', 'name', v_p.name, 'swatch', v_p.swatch,
+                                'fresh', v_p.code_set_at is null);
     end if;
     if length(v_code) < 4 then
       return santa.err('Make your code at least 4 characters long.', '{"field": "code"}');
@@ -254,7 +272,7 @@ begin
       return santa.err('Keep your code under 40 characters.', '{"field": "code"}');
     end if;
     update santa.people
-       set code_hash = extensions.crypt(v_code, extensions.gen_salt('bf', 8)),
+       set code_hash = extensions.crypt(v_code, extensions.gen_salt('bf', 8)), code_set_at = now(),
            failed = 0, locked_until = null, updated_at = now()
      where id = v_p.id
     returning * into v_p;
@@ -314,11 +332,12 @@ begin
     end;
   end if;
   return jsonb_build_object(
-    'me',    santa.me_json(v_p),
-    'event', santa.event_json(),
-    'drawn', v_s.drawn_at is not null,
-    'count', (select count(*) from santa.people),
-    'match', v_match);
+    'me',      santa.me_json(v_p),
+    'event',   santa.event_json(),
+    'drawn',   v_s.drawn_at is not null,
+    'count',   (select count(*) from santa.people),
+    'match',   v_match,
+    'changed', v_match is not null and v_p.match_changed_at is not null);
 end $$;
 
 create or replace function public.santa_save_wishlist(p_token text, p_items jsonb) returns jsonb
@@ -362,8 +381,8 @@ begin
   if v_id is null then
     return santa.err('Please sign in again.', '{"signedOut": true}');
   end if;
-  update santa.people set seen_at = now()
-   where id = v_id and seen_at is null and match_enc is not null;
+  update santa.people set seen_at = coalesce(seen_at, now()), match_changed_at = null
+   where id = v_id and match_enc is not null and (seen_at is null or match_changed_at is not null);
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -426,7 +445,8 @@ begin
     'people',  coalesce((select jsonb_agg(jsonb_build_object(
                    'id', p.id, 'name', p.name, 'swatch', p.swatch, 'items', p.item_count,
                    'joinedAt', p.created_at, 'seen', p.seen_at is not null,
-                   'needsCode', p.code_hash is null, 'inDraw', p.match_enc is not null)
+                   'needsCode', p.code_hash is null, 'codeSet', p.code_set_at is not null,
+                   'inDraw', p.match_enc is not null)
                  order by p.name_key) from santa.people p), '[]'::jsonb));
 end $$;
 
@@ -468,7 +488,8 @@ begin
   select match_key into v_key from santa.settings where id = 1;
   for i in 1..v_n loop
     update santa.people
-       set match_enc = extensions.pgp_sym_encrypt(v_ids[(i % v_n) + 1]::text, v_key), seen_at = null
+       set match_enc = extensions.pgp_sym_encrypt(v_ids[(i % v_n) + 1]::text, v_key),
+           seen_at = null, match_changed_at = null
      where id = v_ids[i];
   end loop;
   update santa.settings set drawn_at = now() where id = 1;
@@ -481,7 +502,8 @@ begin
   if not santa.admin_ok(p_code) then
     return santa.admin_denied();
   end if;
-  update santa.people set match_enc = null, seen_at = null where match_enc is not null or seen_at is not null;
+  update santa.people set match_enc = null, seen_at = null, match_changed_at = null
+   where match_enc is not null or seen_at is not null or match_changed_at is not null;
   update santa.settings set drawn_at = null where id = 1;
   return jsonb_build_object('ok', true);
 end $$;
@@ -501,14 +523,107 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
-create or replace function public.santa_admin_remove(p_code text, p_id uuid) returns jsonb
+-- Add someone by name. They tap their name and make up their own code.
+-- After the draw they're slotted into the circle: one giver (someone who hasn't opened their
+-- gift yet, if there is one) buys for them instead, and they take over that giver's old person.
+create or replace function public.santa_admin_add(p_code text, p_name text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_name  text := santa.clean_text(p_name, 40);
+  v_new   santa.people;
+  v_g     santa.people;
+  v_drawn boolean;
+  v_key   text;
 begin
   if not santa.admin_ok(p_code) then
     return santa.admin_denied();
   end if;
-  if (select drawn_at is not null from santa.settings where id = 1) then
-    return santa.err('Undo the draw before removing someone, then draw again.');
+  if v_name = '' then
+    return santa.err('Type a name first.');
+  end if;
+  lock table santa.people in share row exclusive mode;
+  if exists (select 1 from santa.people where name_key = lower(v_name)) then
+    return santa.err(format('%s is already on the list.', v_name));
+  end if;
+  if (select count(*) from santa.people) >= 150 then
+    return santa.err('This Secret Santa is full.');
+  end if;
+  insert into santa.people (name, name_key, swatch)
+  values (v_name, lower(v_name), santa.pick_swatch())
+  returning * into v_new;
+
+  select drawn_at is not null, match_key into v_drawn, v_key from santa.settings where id = 1;
+  if v_drawn then
+    select * into v_g from santa.people
+     where match_enc is not null and id <> v_new.id
+     order by (seen_at is not null), extensions.gen_random_bytes(16)
+     limit 1;
+    if found then
+      update santa.people set match_enc = v_g.match_enc where id = v_new.id;
+      update santa.people
+         set match_enc = extensions.pgp_sym_encrypt(v_new.id::text, v_key),
+             match_changed_at = case when seen_at is not null then now() else null end
+       where id = v_g.id;
+    end if;
+  end if;
+  return jsonb_build_object('ok', true, 'id', v_new.id, 'name', v_new.name);
+end $$;
+
+-- Fix the spelling of someone's name.
+create or replace function public.santa_admin_rename(p_code text, p_id uuid, p_name text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_name text := santa.clean_text(p_name, 40);
+begin
+  if not santa.admin_ok(p_code) then
+    return santa.admin_denied();
+  end if;
+  if v_name = '' then
+    return santa.err('Type a name first.');
+  end if;
+  begin
+    update santa.people set name = v_name, name_key = lower(v_name), updated_at = now() where id = p_id;
+  exception when unique_violation then
+    return santa.err(format('%s is already on the list.', v_name));
+  end;
+  if not found then
+    return santa.err('That person is no longer on the list.');
+  end if;
+  return jsonb_build_object('ok', true, 'name', v_name);
+end $$;
+
+-- Remove someone and their wishlist. After the draw the circle closes up: whoever was buying
+-- for them now buys for the person they were buying for. Nobody else's person changes.
+create or replace function public.santa_admin_remove(p_code text, p_id uuid) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_t     santa.people;
+  v_drawn boolean;
+  v_key   text;
+  v_giver uuid;
+begin
+  if not santa.admin_ok(p_code) then
+    return santa.admin_denied();
+  end if;
+  lock table santa.people in share row exclusive mode;
+  select * into v_t from santa.people where id = p_id;
+  if not found then
+    return santa.err('That person is no longer on the list.');
+  end if;
+  select drawn_at is not null, match_key into v_drawn, v_key from santa.settings where id = 1;
+  if v_drawn and v_t.match_enc is not null then
+    select p.id into v_giver from santa.people p
+     where p.id <> v_t.id and p.match_enc is not null and santa.match_of(p.match_enc, v_key) = v_t.id
+     limit 1;
+    if v_giver is not null then
+      if santa.match_of(v_t.match_enc, v_key) = v_giver then
+        return santa.err('Only two people are left in the draw. Undo the draw first, then remove them.');
+      end if;
+      update santa.people
+         set match_enc = v_t.match_enc,
+             match_changed_at = case when seen_at is not null then now() else null end
+       where id = v_giver;
+    end if;
   end if;
   delete from santa.people where id = p_id;
   return jsonb_build_object('ok', true);
@@ -531,6 +646,8 @@ revoke all on function public.santa_admin_draw(text)                         fro
 revoke all on function public.santa_admin_undraw(text)                       from public;
 revoke all on function public.santa_admin_reset(text, uuid)                  from public;
 revoke all on function public.santa_admin_remove(text, uuid)                 from public;
+revoke all on function public.santa_admin_add(text, text)                    from public;
+revoke all on function public.santa_admin_rename(text, uuid, text)           from public;
 
 grant execute on function public.santa_event()                               to anon, authenticated;
 grant execute on function public.santa_enter(text, text, boolean, boolean)   to anon, authenticated;
@@ -544,5 +661,7 @@ grant execute on function public.santa_admin_draw(text)                      to 
 grant execute on function public.santa_admin_undraw(text)                    to anon, authenticated;
 grant execute on function public.santa_admin_reset(text, uuid)               to anon, authenticated;
 grant execute on function public.santa_admin_remove(text, uuid)              to anon, authenticated;
+grant execute on function public.santa_admin_add(text, text)                 to anon, authenticated;
+grant execute on function public.santa_admin_rename(text, uuid, text)        to anon, authenticated;
 
 notify pgrst, 'reload schema';

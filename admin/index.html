@@ -5,35 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Organiser · Secret Santa</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#ECEFEA" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0F151C" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4EEE2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1C1A18" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=DM+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..700,0..100;1,9..144,400..700,0..100&family=Instrument+Sans:wght@400..700&display=swap">
   <link rel="stylesheet" href="../styles.css">
 </head>
 <body>
-  <div class="colourbar" id="colourbar" aria-hidden="true"></div>
+  <div class="garland" id="garland" aria-hidden="true"></div>
 
   <main class="page page--wide">
+    <p class="verse">“For God so loved the world that he gave his one and only Son, that whoever believes in him shall not perish but have eternal life.” <cite>John 3:16</cite></p>
+
     <header class="event">
       <div class="event__top">
         <p class="eyebrow">Organiser</p>
         <a class="switch" href="../">My Secret Santa page <span aria-hidden="true">→</span></a>
       </div>
       <h1 class="event__name" id="event-name">Secret Santa</h1>
-      <p class="event__note">You can see who has joined and whose wishlist is ready. Who has whom stays hidden, even from you.</p>
+      <p class="event__note">See who has joined and whose wishlist is ready. Who has whom stays hidden, even from you.</p>
     </header>
 
     <section class="view view--narrow" id="admin-gate" hidden aria-labelledby="gate-title">
-      <form class="stack" id="admin-form" novalidate>
+      <form class="sheet stack" id="admin-form" novalidate>
         <h2 class="h2" id="gate-title">Organiser code</h2>
         <input class="sr-only" type="text" autocomplete="username" value="organiser" tabindex="-1" aria-hidden="true">
         <div class="field">
           <label for="admin-code">Code</label>
           <div class="pw">
-            <input id="admin-code" type="password" autocomplete="current-password" autocapitalize="none"
+            <input id="admin-code" type="password" inputmode="text" autocomplete="current-password" autocapitalize="none"
                    autocorrect="off" spellcheck="false" maxlength="80" enterkeyhint="go">
             <button class="pw__toggle" type="button" data-toggle-for="admin-code">Show</button>
           </div>
@@ -44,22 +46,30 @@
     </section>
 
     <div class="admin-grid" id="admin-main" hidden>
-      <section class="panel" aria-labelledby="people-title">
+      <section class="sheet" aria-labelledby="people-title">
         <div class="summary" id="summary"></div>
         <div class="panel__head">
           <h2 class="h2" id="people-title">People</h2>
           <span class="saved" id="refreshed"></span>
         </div>
+        <form class="adder" id="add-person-form" novalidate>
+          <label class="sr-only" for="add-person">Add someone by name</label>
+          <input id="add-person" type="text" placeholder="Add someone by name" maxlength="40"
+                 autocomplete="off" autocapitalize="words" enterkeyhint="done">
+          <button class="btn btn--small" type="submit" id="add-person-btn">Add</button>
+        </form>
+        <div id="add-person-confirm"></div>
+        <p class="hint" id="add-person-hint"></p>
         <ul class="roster" id="roster"></ul>
       </section>
 
       <aside class="side">
-        <section class="panel" id="draw-panel" aria-labelledby="draw-title">
+        <section class="sheet" id="draw-panel" aria-labelledby="draw-title">
           <h2 class="h2" id="draw-title">Draw names</h2>
           <div id="draw-body" class="stack"></div>
         </section>
 
-        <section class="panel" aria-labelledby="share-title">
+        <section class="sheet" aria-labelledby="share-title">
           <h2 class="h2" id="share-title">Invite people</h2>
           <p class="sub">Send this link to everyone taking part.</p>
           <p class="share-link" id="share-link"></p>
@@ -69,7 +79,7 @@
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="details-title">
+        <section class="sheet" aria-labelledby="details-title">
           <h2 class="h2" id="details-title">Details</h2>
           <form class="stack" id="event-form" novalidate>
             <div class="field">

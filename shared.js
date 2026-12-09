@@ -1,7 +1,7 @@
 // Shared by the sign-up page and the organiser page.
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
-// Each person gets a paint chip. Real artists' pigments with their Colour Index names.
+// Each person gets a watercolour swatch in one of these pigments (names are for us, not shown).
 export const PIGMENTS = [
   { name: 'Cadmium Red', ci: 'PR108', hex: '#C93A2E' },
   { name: 'Quinacridone Rose', ci: 'PV19', hex: '#C93A6B' },
@@ -123,26 +123,107 @@ export function renderFacts(el, event) {
   el.hidden = !el.childElementCount;
 }
 
-export function paintColourbar(el) {
-  el.replaceChildren(...PIGMENTS.map((p) => h('span', { style: { '--c': p.hex } })));
+// ---------------------------------------------------------------- watercolour
+// One SVG filter turns a plain rectangle into a painted swatch: wobbly edge, pigment that pools
+// in soft patches, a darker rim where the water dried, and a little grain. Six seeds = six shapes.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SHAPES = 6;
+
+function washFilter(id, seed, warp) {
+  return `<filter id="${id}" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="3" seed="${seed}" result="warp"/>
+    <feDisplacementMap in="SourceGraphic" in2="warp" scale="${warp}" xChannelSelector="R" yChannelSelector="G" result="s1"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.12" numOctaves="2" seed="${seed + 11}" result="warp2"/>
+    <feDisplacementMap in="s1" in2="warp2" scale="${(warp / 7).toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="shape"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.016" numOctaves="2" seed="${seed + 23}" result="dn"/>
+    <feColorMatrix in="dn" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.6 0 0 0 0.58" result="dens"/>
+    <feComposite in="shape" in2="dens" operator="in" result="base"/>
+    <feMorphology in="shape" operator="erode" radius="1.1" result="inner"/>
+    <feGaussianBlur in="inner" stdDeviation="1.8" result="innerB"/>
+    <feComposite in="shape" in2="innerB" operator="out" result="rim0"/>
+    <feColorMatrix in="rim0" type="matrix" values=".68 0 0 0 0  0 .68 0 0 0  0 0 .68 0 0  0 0 0 .9 0" result="rim"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="${seed + 5}" result="g"/>
+    <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -.6 .36" result="gA"/>
+    <feMerge result="paint"><feMergeNode in="base"/><feMergeNode in="rim"/></feMerge>
+    <feComposite in="gA" in2="paint" operator="atop"/>
+  </filter>`;
+}
+
+let washReady = false;
+function ensureWash() {
+  if (washReady) return;
+  washReady = true;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.style.position = 'absolute';
+  svg.innerHTML = `<defs>${Array.from({ length: SHAPES }, (_, i) => washFilter(`wash-${i}`, 3 + i * 17, 9)).join('')}
+    ${washFilter('wash-dot', 41, 3)}</defs>`;
+  document.body.prepend(svg);
+}
+
+// A painted swatch in this person's colour. `wide` is the big one for the reveal.
+export function washEl(swatch, { wide = false } = {}) {
+  ensureWash();
+  const n = Number(swatch) || 0;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', `wash${wide ? ' wash--wide' : ''}`);
+  svg.setAttribute('viewBox', wide ? '0 0 300 188' : '0 0 100 100');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.style.setProperty('--c', pigment(n).hex);
+  svg.style.setProperty('--tilt', `${((n * 37) % 5) - 2}deg`);
+  svg.innerHTML = wide
+    ? `<rect class="wash__paint" x="10" y="10" width="280" height="168" rx="3" filter="url(#wash-${n % SHAPES})"/>`
+    : `<rect class="wash__paint" x="7" y="7" width="86" height="86" rx="2" filter="url(#wash-${n % SHAPES})"/>`;
+  return svg;
+}
+
+// A garland of painted baubles strung across the top of the page.
+export function paintGarland(el) {
+  if (!el) return;
+  ensureWash();
+  const W = 1200, SPAN = 240, SAG = 24;
+  let string = '', knots = '', baubles = '', idx = 0;
+  for (let x0 = 0; x0 < W; x0 += SPAN) {
+    string += `M${x0} 3 Q${x0 + SPAN / 2} ${3 + SAG * 2} ${x0 + SPAN} 3 `;
+    knots += `<circle class="garland__knot" cx="${x0}" cy="4" r="3.2"/>`;
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 5;
+      const x = x0 + SPAN * t;
+      const y = 3 + 2 * (1 - t) * t * SAG * 2;
+      const len = 4 + ((idx * 5) % 4) * 4.5;
+      const r = 9.5 + ((idx * 2) % 3) * 1.6;
+      const c = PIGMENTS[(idx * 7 + 2) % PIGMENTS.length].hex;
+      const cy = y + len + 3 + r;
+      baubles += `<g class="garland__bauble" style="transform-origin:${x}px ${y}px;animation-delay:-${((idx * 1.3) % 6).toFixed(1)}s">
+        <line class="garland__thread" x1="${x}" y1="${y}" x2="${x}" y2="${y + len}"/>
+        <rect class="garland__cap" x="${x - 2.6}" y="${y + len - 1}" width="5.2" height="4.4" rx="1"/>
+        <circle cx="${x}" cy="${cy}" r="${r}" fill="${c}" filter="url(#wash-dot)"/>
+        <ellipse class="garland__shine" cx="${x - r * 0.35}" cy="${cy - r * 0.38}" rx="${r * 0.28}" ry="${r * 0.18}"/>
+      </g>`;
+      idx++;
+    }
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} 86" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false">
+    <path class="garland__string" d="${string}"/>${baubles}${knots}</svg>`;
 }
 
 export function chipEl(person, { tag = 'div', big = false, onClick, extraClass = '' } = {}) {
-  const p = pigment(person.swatch);
   return h(tag, {
       class: `chip${big ? ' chip--big' : ''}${extraClass ? ' ' + extraClass : ''}`,
-      style: { '--c': p.hex },
+      style: { '--c': pigment(person.swatch).hex },
       type: tag === 'button' ? 'button' : null,
       onclick: onClick,
     },
-    h('span', { class: 'chip__colour', 'aria-hidden': 'true' }),
-    h('span', { class: 'chip__label' },
-      h('span', { class: 'chip__name', text: person.name }),
-      h('span', { class: 'chip__code' }, h('span', { class: 'chip__ci', text: p.ci }), ` ${p.name}`)));
+    h('span', { class: 'chip__swatch' }, washEl(person.swatch, { wide: big })),
+    h('span', { class: 'chip__name', text: person.name }));
 }
 
 export function miniChip(person) {
-  return h('span', { class: 'mini', style: { '--c': pigment(person.swatch).hex }, 'aria-hidden': 'true' });
+  return h('span', { class: 'mini' }, washEl(person.swatch));
 }
 
 let toastTimer = null;
