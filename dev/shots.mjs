@@ -137,6 +137,8 @@ await shot('light-7-admin-desktop', { width: 1280, mobile: false });
 await viewport(390, 844, true);
 await go('/admin/', 1800);
 await shot('light-8-admin-phone');
+await go('/', 1500);
+await shot('light-9-home-on-organiser-device', { full: false });
 
 ws.close();
 edge.kill();

@@ -531,6 +531,8 @@ async function persist() {
 
 paintColourbar($('colourbar'));
 wireCodeToggles();
+// Only on the organiser's own device (where they've typed the organiser code).
+$('to-admin').hidden = !store.get('santa.admin');
 
 function refresh() {
   if (document.hidden) return;
